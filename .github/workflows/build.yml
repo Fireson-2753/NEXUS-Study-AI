@@ -1,12 +1,19 @@
-name: Build NEXUS APK
+
+name: NEXUS ULTRAHARMLESS BUILD
 
 on:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-22.04
     timeout-minutes: 90
+
+    env:
+      NEXUS_SDK: ${{ runner.temp }}/nexus-sdk
 
     steps:
       - name: Checkout
@@ -18,12 +25,12 @@ jobs:
           python-version: "3.11"
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Install dependencies
+      - name: Install Linux dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -32,7 +39,7 @@ jobs:
             libncurses5-dev libncursesw5-dev \
             libtinfo5 cmake libffi-dev \
             libssl-dev build-essential \
-            gettext autopoint
+            gettext autopoint ccache
 
       - name: Install Buildozer
         run: |
@@ -41,29 +48,91 @@ jobs:
           python -m pip install "cython==0.29.34" setuptools
           buildozer --version
 
-      - name: Build APK
+      - name: Restore compilation cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.buildozer
+            .buildozer
+          key: nexus-v4-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
+
+      - name: Validate project
+        run: |
+          test -f main.py
+          test -f buildozer.spec
+          echo "PROJECT FOUND"
+
+      - name: Install isolated Android SDK
+        run: |
+          mkdir -p "$NEXUS_SDK"
+
+          set +o pipefail
+          yes | sdkmanager --sdk_root="$NEXUS_SDK" --licenses
+          set -o pipefail
+
+          sdkmanager --sdk_root="$NEXUS_SDK" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;28.2.13676358"
+
+      - name: Verify AIDL
+        run: |
+          AIDL="$NEXUS_SDK/build-tools/35.0.0/aidl"
+
+          test -x "$AIDL"
+          ls -lh "$AIDL"
+
+          echo "AIDL FOUND"
+          echo "AIDL BOSS DEFEATED"
+
+      - name: Configure Buildozer
+        run: |
+          python <<'PY'
+          import configparser
+          import os
+
+          config = configparser.ConfigParser(
+              interpolation=None
+          )
+
+          config.read("buildozer.spec")
+
+          sdk = os.environ["NEXUS_SDK"]
+
+          settings = {
+              "android.api": "35",
+              "android.minapi": "24",
+              "android.ndk_api": "24",
+              "android.archs": "arm64-v8a",
+              "android.sdk_path": sdk,
+              "android.ndk_path": sdk + "/ndk/28.2.13676358",
+              "android.accept_sdk_license": "True",
+              "android.skip_update": "True"
+          }
+
+          for key, value in settings.items():
+              config["app"][key] = value
+
+          with open("buildozer.spec", "w") as f:
+              config.write(f)
+
+          print("BUILDOZER CONFIGURED")
+          PY
+
+          echo "ANDROID_HOME=$NEXUS_SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$NEXUS_SDK" >> "$GITHUB_ENV"
+          echo "$NEXUS_SDK/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+      - name: COMPILE NEXUS
         run: |
           set -o pipefail
           buildozer -v android debug 2>&1 | tee build.log
-          
-      - name: Configure Android SDK
+
+      - name: Verify APK
         run: |
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-
-          sed -i '/^android.sdk_path[[:space:]]*=/d' buildozer.spec
-          sed -i "/^\[app\]/a android.sdk_path = $ANDROID_HOME" buildozer.spec
-
-          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
-
-          ls -l "$ANDROID_HOME/build-tools/35.0.0/aidl"
-
-      - name: Upload build log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: NEXUS-LOG
-          path: build.log
-          if-no-files-found: warn
+          ls -lh bin/
+          find bin -name "*.apk" | grep .
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -71,3 +140,13 @@ jobs:
           name: NEXUS-APK
           path: bin/*.apk
           if-no-files-found: error
+
+      - name: Upload diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXUS-LOG
+          path: |
+            build.log
+            buildozer.spec
+          if-no-files-found: warn
