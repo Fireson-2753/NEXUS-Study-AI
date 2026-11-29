@@ -137,6 +137,18 @@ jobs:
           echo "ANDROID_SDK_ROOT=$NEXUS_SDK" >> "$GITHUB_ENV"
           echo "$NEXUS_SDK/build-tools/35.0.0" >> "$GITHUB_PATH"
 
+
+      - name: Fix SDK legacy compatibility
+        run: |
+          ln -sfn "$NEXUS_SDK/cmdline-tools/latest" \
+            "$NEXUS_SDK/tools"
+
+          test -x "$NEXUS_SDK/tools/bin/sdkmanager"
+
+          "$NEXUS_SDK/tools/bin/sdkmanager" --version
+
+          echo "LEGACY SDK PATH FIXED"
+
       - name: COMPILE NEXUS
         run: |
           set -o pipefail
