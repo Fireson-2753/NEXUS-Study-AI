@@ -62,19 +62,38 @@ jobs:
           test -f buildozer.spec
           echo "PROJECT FOUND"
 
-      - name: Install isolated Android SDK
+            - name: Install isolated Android SDK
         run: |
-          mkdir -p "$NEXUS_SDK"
+          mkdir -p "$NEXUS_SDK/cmdline-tools"
+
+          curl -fL --retry 3 \
+            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
+            -o /tmp/android-tools.zip
+
+          unzip -q /tmp/android-tools.zip \
+            -d "$NEXUS_SDK/cmdline-tools"
+
+          mv "$NEXUS_SDK/cmdline-tools/cmdline-tools" \
+            "$NEXUS_SDK/cmdline-tools/latest"
+
+          SDKMANAGER="$NEXUS_SDK/cmdline-tools/latest/bin/sdkmanager"
+
+          test -x "$SDKMANAGER"
+          "$SDKMANAGER" --version
 
           set +o pipefail
-          yes | sdkmanager --sdk_root="$NEXUS_SDK" --licenses
+          yes | "$SDKMANAGER" --sdk_root="$NEXUS_SDK" --licenses
           set -o pipefail
 
-          sdkmanager --sdk_root="$NEXUS_SDK" \
+          "$SDKMANAGER" --sdk_root="$NEXUS_SDK" \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0" \
             "ndk;28.2.13676358"
+
+          echo "$NEXUS_SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+
+          echo "SDKMANAGER BOSS DEFEATED"
 
       - name: Verify AIDL
         run: |
