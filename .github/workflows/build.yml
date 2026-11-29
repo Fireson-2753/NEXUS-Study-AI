@@ -45,13 +45,17 @@ jobs:
         run: |
           set -o pipefail
           buildozer -v android debug 2>&1 | tee build.log
-
+          
       - name: Configure Android SDK
         run: |
-          echo "Android SDK: $ANDROID_HOME"
-          ls -la "$ANDROID_HOME"
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
           sed -i '/^android.sdk_path[[:space:]]*=/d' buildozer.spec
           sed -i "/^\[app\]/a android.sdk_path = $ANDROID_HOME" buildozer.spec
+
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+          ls -l "$ANDROID_HOME/build-tools/35.0.0/aidl"
 
       - name: Upload build log
         if: always()
